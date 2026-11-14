@@ -71,6 +71,24 @@ create table if not exists public.caption_votes (
 create index if not exists caption_votes_generation_id_idx
   on public.caption_votes (generation_id);
 
+-- Vote totals are calculated by views, so remove legacy sum() triggers.
+-- The vote value is text ('up'/'down') and cannot be summed as a number.
+do $$
+declare
+  vote_trigger record;
+begin
+  for vote_trigger in
+    select trigger_row.tgname
+    from pg_trigger as trigger_row
+    where trigger_row.tgrelid = 'public.caption_votes'::regclass
+      and not trigger_row.tgisinternal
+      and pg_get_functiondef(trigger_row.tgfoid) ~* 'sum[[:space:]]*[(]'
+  loop
+    execute format('drop trigger %I on public.caption_votes', vote_trigger.tgname);
+  end loop;
+end;
+$$;
+
 alter table public.caption_votes enable row level security;
 revoke all on table public.caption_votes from anon, authenticated;
 grant select, insert on table public.caption_votes to authenticated;

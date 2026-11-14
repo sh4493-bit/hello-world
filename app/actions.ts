@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -154,13 +154,21 @@ export async function voteCaptionAction(
   });
   if (insertError) {
     if (insertError.code === "23505") {
-      return { message: "You've already rated this caption.", success: false };
+      refresh();
+      return { message: "You've already rated this caption.", success: true };
     }
     console.error("Could not save caption vote:", insertError.message);
+    if (/function sum\(text\) does not exist/i.test(insertError.message)) {
+      return {
+        message: "The voting database has an outdated trigger. Run supabase/setup.sql in your Supabase SQL Editor, then refresh.",
+        success: false,
+      };
+    }
     return { message: "Your vote couldn't be saved. Please try again.", success: false };
   }
 
   revalidatePath("/");
+  refresh();
   return { message: "Vote saved. Thanks for weighing in.", success: true };
 }
 
