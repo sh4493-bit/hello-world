@@ -104,7 +104,10 @@ create policy "Members can cast their own caption votes"
   on public.caption_votes for insert to authenticated
   with check (user_id = (select auth.uid()));
 
-create or replace view public.caption_feed
+-- Recreate instead of replacing: tone was inserted into an existing view's
+-- column list, and PostgreSQL cannot reorder or remove view columns.
+drop view if exists public.caption_feed;
+create view public.caption_feed
 with (security_invoker = false)
 as
   select
@@ -115,7 +118,8 @@ as
 
 grant select on public.caption_feed to anon, authenticated;
 
-create or replace view public.caption_vote_totals
+drop view if exists public.caption_vote_totals;
+create view public.caption_vote_totals
 with (security_invoker = false)
 as
   select
