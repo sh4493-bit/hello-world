@@ -172,6 +172,35 @@ export async function voteCaptionAction(
   return { message: "Vote saved. Thanks for weighing in.", success: true };
 }
 
+export async function votePhotoAction(
+  imageId: string,
+  captionId: string | null,
+  value: "up" | "down",
+): Promise<ActionState> {
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return { message: "Sign in to rate photos.", success: false };
+  }
+  if (typeof imageId !== "string" || !imageId || (value !== "up" && value !== "down")) {
+    return { message: "That vote isn't valid. Please refresh and try again.", success: false };
+  }
+
+  const { error } = await supabase.from("photo_votes").insert({
+    image_id: imageId,
+    caption_id: captionId,
+    user_id: user.id,
+    value,
+  });
+  // A repeat vote (23505) still counts as done, so the deck can move on.
+  if (error && error.code !== "23505") {
+    console.error("Could not save photo vote:", error.message);
+    return { message: "Your vote couldn't be saved. Please try again.", success: false };
+  }
+
+  return { message: "", success: true };
+}
+
 export async function signOutAction() {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();

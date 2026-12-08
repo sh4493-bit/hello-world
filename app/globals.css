@@ -822,3 +822,27 @@ a {
 .feed-tabs a { padding: 6px 14px; border: 1px solid #c9c7bb; border-radius: 999px; font-size: 12px; text-decoration: none; color: inherit; }
 .feed-tabs a.is-active { background: #1c1c1a; border-color: #1c1c1a; color: #fff; }
 .copy-button { border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--muted); cursor: pointer; text-decoration: underline; }
+
+.deck-page { width: min(460px, 100% - 36px); margin: 0 auto; padding: 40px 0 80px; overflow-x: clip; text-align: center; }
+.deck-page h1 { margin: 9px 0 24px; font-size: 32px; font-weight: 600; letter-spacing: -0.04em; }
+.deck-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 14px 34px rgb(42 43 37 / 14%);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  transition: transform 300ms ease, opacity 300ms ease;
+  animation: rise-in 320ms backwards;
+}
+.deck-card.is-dragging { cursor: grabbing; transition: none; }
+.deck-card.is-leaving-up { transform: translateX(120%) rotate(14deg); opacity: 0; }
+.deck-card.is-leaving-down { transform: translateX(-120%) rotate(-14deg); opacity: 0; }
+.deck-card img { display: block; width: 100%; height: min(52vh, 460px); background: #e7e4da; object-fit: contain; }
+.deck-card p { margin: 0; padding: 18px 20px; font-family: Georgia, "Times New Roman", serif; font-size: 19px; line-height: 1.35; }
+.deck-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 8px; color: var(--muted); font-size: 12px; }
+.deck-actions button { min-width: 120px; min-height: 46px; border: 1px solid var(--ink); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; font-weight: 600; }
+.deck-actions button:last-child { background: var(--ink); color: #fff; }
+.deck-actions button:disabled { cursor: wait; opacity: 0.6; }

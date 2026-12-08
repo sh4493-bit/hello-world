@@ -204,3 +204,47 @@ drop policy if exists "Users can delete their own avatar" on storage.objects;
 create policy "Users can delete their own avatar"
   on storage.objects for delete to authenticated
   using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Photo deck (/captions): one vote per member per photo.
+create table if not exists public.photo_votes (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  image_id text not null,
+  caption_id text,
+  value text not null check (value in ('up', 'down')),
+  created_at timestamptz not null default now(),
+  primary key (user_id, image_id)
+);
+
+alter table public.photo_votes enable row level security;
+revoke all on table public.photo_votes from anon, authenticated;
+grant select, insert on table public.photo_votes to authenticated;
+
+drop policy if exists "Members can read their own photo votes" on public.photo_votes;
+create policy "Members can read their own photo votes"
+  on public.photo_votes for select to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "Members can cast their own photo votes" on public.photo_votes;
+create policy "Members can cast their own photo votes"
+  on public.photo_votes for insert to authenticated
+  with check (user_id = (select auth.uid()));
+
+-- Let signed-in members read the teaching data (rows marked is_public = false stay hidden).
+do $photos$
+declare
+  target text;
+begin
+  foreach target in array array['images', 'captions'] loop
+    if to_regclass('public.' || target) is null then
+      raise notice 'public.% not found; skipping', target;
+      continue;
+    end if;
+    execute format('grant select on table public.%I to authenticated', target);
+    execute format('drop policy if exists "Members can read public rows" on public.%I', target);
+    execute format(
+      'create policy "Members can read public rows" on public.%I for select to authenticated
+         using (coalesce((to_jsonb(%I) ->> ''is_public'')::boolean, true))',
+      target, target);
+  end loop;
+end
+$photos$;
