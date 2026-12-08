@@ -1,12 +1,12 @@
 "use server";
 
-import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type ActionState = {
   message: string;
   success: boolean;
+  caption?: string;
 };
 
 const TONES = {
@@ -16,6 +16,7 @@ const TONES = {
   dramatic: "over-the-top dramatic, like a movie trailer",
 } as const;
 
+const MAX_PHOTO_BYTES = 900_000;
 const GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_RETRY_DELAYS_MS = [1000, 2000, 4000];
 
@@ -36,9 +37,18 @@ export async function createCaptionAction(
     return { message: "Sign in to create a caption.", success: false };
   }
 
-  const prompt = formData.get("prompt");
-  if (typeof prompt !== "string" || prompt.trim().length < 8 || prompt.trim().length > 500) {
-    return { message: "Describe your moment in 8 to 500 characters.", success: false };
+  const photo = formData.get("photo");
+  if (!(photo instanceof File) || photo.type !== "image/jpeg" || photo.size === 0) {
+    return { message: "Choose a photo first.", success: false };
+  }
+  if (photo.size > MAX_PHOTO_BYTES) {
+    return { message: "That photo is too large. Try a different one.", success: false };
+  }
+
+  const promptInput = formData.get("prompt");
+  const context = typeof promptInput === "string" ? promptInput.trim() : "";
+  if (context.length > 500) {
+    return { message: "Keep the context under 500 characters.", success: false };
   }
 
   const toneInput = formData.get("tone");
@@ -52,10 +62,16 @@ export async function createCaptionAction(
   const requestBody = JSON.stringify({
     systemInstruction: {
       parts: [{
-        text: `Write one ${TONES[tone]} social-media caption for a candid photo from New York City. Keep it under 180 characters. Do not add hashtags, quotation marks, explanations, or claim you saw details not in the user's description.`,
+        text: `Write one ${TONES[tone]} social-media caption for the attached photo. Base it on what is visible and on any context the user gives. Keep it under 180 characters. Do not add hashtags, quotation marks or explanations, and do not name or guess the identity of real people.`,
       }],
     },
-    contents: [{ role: "user", parts: [{ text: prompt.trim() }] }],
+    contents: [{
+      role: "user",
+      parts: [
+        { inlineData: { mimeType: "image/jpeg", data: Buffer.from(await photo.arrayBuffer()).toString("base64") } },
+        { text: context || "Caption this photo." },
+      ],
+    }],
     generationConfig: { temperature: 0.9, maxOutputTokens: 2048 },
   });
 
@@ -109,67 +125,17 @@ export async function createCaptionAction(
 
   const { error: insertError } = await supabase.from("caption_generations").insert({
     user_id: user.id,
-    prompt: prompt.trim(),
+    // The table requires 8+ characters of description; the photo itself isn't stored.
+    prompt: context.length >= 8 ? context : "Uploaded photo",
     caption,
     tone,
   });
   if (insertError) {
+    // The visitor still gets their caption even if the history row fails.
     console.error("Could not save generated caption:", insertError.message);
-    return { message: "Your caption was generated but couldn't be saved. Please try again.", success: false };
   }
 
-  revalidatePath("/");
-  return { message: "Caption added to the community feed.", success: true };
-}
-
-export async function voteCaptionAction(
-  _previousState: ActionState,
-  formData: FormData,
-): Promise<ActionState> {
-  const supabase = await createSupabaseServerClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-  if (authError && authError.name !== "AuthSessionMissingError") {
-    console.error("Could not verify session before caption vote:", authError.message);
-    return { message: "We couldn't verify your sign-in. Please try again.", success: false };
-  }
-  if (!user) {
-    return { message: "Sign in to rate captions.", success: false };
-  }
-
-  const generationId = formData.get("generationId");
-  const value = formData.get("value");
-  if (
-    typeof generationId !== "string"
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(generationId)
-    || (value !== "up" && value !== "down")
-  ) {
-    return { message: "That vote isn't valid. Please refresh and try again.", success: false };
-  }
-
-  const { error: insertError } = await supabase.from("caption_votes").insert({
-    generation_id: generationId,
-    user_id: user.id,
-    value,
-  });
-  if (insertError) {
-    if (insertError.code === "23505") {
-      refresh();
-      return { message: "You've already rated this caption.", success: true };
-    }
-    console.error("Could not save caption vote:", insertError.message);
-    if (/function sum\(text\) does not exist/i.test(insertError.message)) {
-      return {
-        message: "The voting database has an outdated trigger. Run supabase/setup.sql in your Supabase SQL Editor, then refresh.",
-        success: false,
-      };
-    }
-    return { message: "Your vote couldn't be saved. Please try again.", success: false };
-  }
-
-  revalidatePath("/");
-  refresh();
-  return { message: "Vote saved. Thanks for weighing in.", success: true };
+  return { message: "Here's your caption.", success: true, caption };
 }
 
 export async function votePhotoAction(

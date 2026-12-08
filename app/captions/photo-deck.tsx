@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { votePhotoAction } from "@/app/actions";
 
 export type PhotoCard = {
@@ -15,7 +16,8 @@ type Vote = "up" | "down";
 const SWIPE_DISTANCE = 100;
 const EXIT_MS = 300;
 
-export default function PhotoDeck({ cards }: { cards: PhotoCard[] }) {
+export default function PhotoDeck({ cards, isSignedIn }: { cards: PhotoCard[]; isSignedIn: boolean }) {
+  const router = useRouter();
   // Hold the deck steady even if the server sends a fresh list mid-session.
   const [deck] = useState(cards);
   const [index, setIndex] = useState(0);
@@ -26,6 +28,22 @@ export default function PhotoDeck({ cards }: { cards: PhotoCard[] }) {
 
   const card = deck[index];
   const next = deck[index + 1];
+
+  // Arrow keys vote too, unless the visitor is typing or choosing in a field.
+  const voteRef = useRef<(value: Vote) => void>(null);
+  useEffect(() => {
+    voteRef.current = card ? vote : null;
+  });
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select")) return;
+      if (event.key === "ArrowRight") voteRef.current?.("up");
+      if (event.key === "ArrowLeft") voteRef.current?.("down");
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (!card) {
     return (
@@ -41,6 +59,10 @@ export default function PhotoDeck({ cards }: { cards: PhotoCard[] }) {
 
   async function vote(value: Vote) {
     if (leaving) return;
+    if (!isSignedIn) {
+      router.push("/login");
+      return;
+    }
     setLeaving(value);
     setDragX(0);
     setMessage("");
@@ -105,6 +127,7 @@ export default function PhotoDeck({ cards }: { cards: PhotoCard[] }) {
           Keep <span aria-hidden="true">→</span>
         </button>
       </div>
+      {isSignedIn ? null : <p className="deck-hint">Sign in to vote.</p>}
       <p className="action-message" aria-live="polite">{message}</p>
 
       {/* eslint-disable-next-line @next/next/no-img-element -- preload only */}
